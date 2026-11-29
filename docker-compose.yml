@@ -81,7 +81,9 @@ services:
   # In Cloudflare Zero Trust, point the public hostname at http://app:8000.
   cloudflared:
     profiles: [tunnel]
-    image: cloudflare/cloudflared:2026.10.7
+    # Unpinned on purpose: always pull the newest cloudflared on `up`.
+    image: cloudflare/cloudflared:latest
+    pull_policy: always
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
