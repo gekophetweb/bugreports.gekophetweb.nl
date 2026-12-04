@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Updates this installation to the newest release: backs up the database, pulls, rebuilds and restarts.
-# Does nothing when there is no new release, so it is safe to run from cron:
+# Without a new release it only refreshes the cloudflared image, so it is safe to run from cron:
 #
-#   ./docker/update.sh            update if origin/main has something new
+#   ./docker/update.sh            update if origin/main has something new; always refresh cloudflared
 #   ./docker/update.sh --check    only say whether an update is available (exit 10 if so)
 #   ./docker/update.sh --force    back up, rebuild and restart even without a new release
 #
@@ -19,6 +19,24 @@ MODE="${1:-update}"
 log() { echo "$(date '+%F %T') $*"; }
 fail() { log "ERROR: $*" >&2; exit 1; }
 version() { git describe --tags --always "$1" 2>/dev/null || git rev-parse --short "$1"; }
+
+# cloudflared runs the unpinned :latest image, so a new cloudflared release does not show up in git.
+# Pull it on every run and recreate the container only when the image changed. Skipped when the
+# tunnel profile is not enabled (COMPOSE_PROFILES=tunnel in .env).
+refresh_cloudflared() {
+  docker compose config --services 2>/dev/null | grep -qx cloudflared || return 0
+  local before after
+  before=$(docker compose images -q cloudflared 2>/dev/null || true)
+  docker compose pull --quiet cloudflared || { log "WARNING: could not pull the cloudflared image." >&2; return 0; }
+  docker compose up -d --no-deps cloudflared
+  after=$(docker compose images -q cloudflared 2>/dev/null || true)
+  if [ "$before" != "$after" ]; then
+    log "cloudflared updated to the newest image."
+    docker image prune -f >/dev/null
+  else
+    log "cloudflared is already on the newest image."
+  fi
+}
 
 case "$MODE" in update|--check|--force) ;; *) fail "Unknown option \"$MODE\". Use --check or --force." ;; esac
 
@@ -37,6 +55,11 @@ current=$(git rev-parse HEAD)
 latest=$(git rev-parse "origin/$BRANCH")
 
 if [ "$current" = "$latest" ]; then
+  if [ "$MODE" = "update" ]; then
+    log "Up to date ($(version HEAD))."
+    refresh_cloudflared
+    exit 0
+  fi
   [ "$MODE" = "--force" ] || { log "Up to date ($(version HEAD))."; exit 0; }
 elif ! git merge-base --is-ancestor "$current" "$latest"; then
   fail "origin/$BRANCH is not ahead of this checkout (local commits?); not updating."
