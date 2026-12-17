@@ -2,11 +2,14 @@
 
 namespace App\Livewire\Admin;
 
+use App\Announcements\AnnouncementNotifier;
 use App\Livewire\Concerns\RequiresSuperadmin;
 use App\Mail\TestMail;
 use App\Support\Mail\MailConfigurator;
 use App\Support\Settings;
+use Closure;
 use Illuminate\Support\Facades\Mail as MailFacade;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -38,6 +41,7 @@ class Mail extends Component
         'mail.mailgun_secret' => ['mailgun_secret', true],
         'mail.mailgun_endpoint' => ['mailgun_endpoint', false],
         'mail.postmark_token' => ['postmark_token', true],
+        AnnouncementNotifier::EXTRA_RECIPIENTS_KEY => ['announcement_recipients', false],
     ];
 
     public string $mailer = 'log';
@@ -65,6 +69,9 @@ class Mail extends Component
     public string $mailgun_endpoint = 'api.mailgun.net';
 
     public string $postmark_token = '';
+
+    /** Extra addresses for every PHP security announcement email, comma- or line-separated. */
+    public string $announcement_recipients = '';
 
     /** @var array<string, bool> which secrets are already stored */
     public array $stored = [];
@@ -103,12 +110,22 @@ class Mail extends Component
             'mailgun_secret' => [$needs('mailgun_secret', 'mailgun'), 'string', 'max:1000'],
             'mailgun_endpoint' => ['nullable', Rule::in(['api.mailgun.net', 'api.eu.mailgun.net'])],
             'postmark_token' => [$needs('postmark_token', 'postmark'), 'string', 'max:1000'],
+            'announcement_recipients' => ['nullable', 'string', 'max:2000', function (string $attribute, mixed $value, Closure $fail) {
+                foreach (AnnouncementNotifier::parseAddresses((string) $value) as $address) {
+                    if (Validator::make(['a' => $address], ['a' => 'email:rfc|max:255'])->fails()) {
+                        $fail("\"$address\" is not a valid email address.");
+
+                        return;
+                    }
+                }
+            }],
         ];
     }
 
     public function save(): void
     {
         $this->validate();
+        $this->announcement_recipients = implode(', ', AnnouncementNotifier::parseAddresses($this->announcement_recipients));
 
         foreach (self::FIELDS as $key => [$property, $secret]) {
             $value = trim((string) $this->{$property});

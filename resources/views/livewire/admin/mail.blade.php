@@ -68,6 +68,11 @@
             </x-field>
         </div>
 
+        <x-field label="Also send PHP security announcements to" name="announcement_recipients"
+            hint="Every heads-up, advisory and “release is out” email from php.net also goes to these addresses, whoever follows PHP. One per line, or separated by commas.">
+            <textarea id="announcement_recipients" wire:model="announcement_recipients" rows="3" class="input" placeholder="team@example.com"></textarea>
+        </x-field>
+
         <div class="flex flex-wrap items-center gap-3 pt-2">
             <button type="submit" class="btn-primary">Save</button>
             <button type="button" wire:click="sendTest" class="btn-secondary">Send test email to me</button>

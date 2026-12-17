@@ -1,5 +1,6 @@
 <?php
 
+use App\Announcements\AnnouncementNotifier;
 use App\Enums\Role;
 use App\Livewire\Admin\Mail as MailPage;
 use App\Mail\TestMail;
@@ -35,6 +36,27 @@ it('saves smtp settings and applies them', function () {
         ->and(Settings::get('mail.host'))->toBe('smtp.example.test')
         ->and(Settings::get('mail.password'))->toBe('hunter2')
         ->and(config('mail.mailers.smtp.host'))->toBe('smtp.example.test');
+});
+
+it('saves the extra addresses for PHP security announcements, tidied up', function () {
+    Livewire::test(MailPage::class)
+        ->set('announcement_recipients', "frontend@example.test\n backend@example.test,frontend@example.test ")
+        ->call('save')->assertHasNoErrors()
+        ->assertSet('announcement_recipients', 'frontend@example.test, backend@example.test');
+
+    expect(AnnouncementNotifier::extraRecipients())->toBe(['frontend@example.test', 'backend@example.test']);
+
+    Livewire::test(MailPage::class)->assertSet('announcement_recipients', 'frontend@example.test, backend@example.test')
+        ->set('announcement_recipients', '')->call('save')->assertHasNoErrors();
+    expect(AnnouncementNotifier::extraRecipients())->toBe([]);
+});
+
+it('rejects an extra announcement address that is not an email address', function () {
+    Livewire::test(MailPage::class)
+        ->set('announcement_recipients', 'frontend@example.test, not-an-address')
+        ->call('save')->assertHasErrors('announcement_recipients');
+
+    expect(AnnouncementNotifier::extraRecipients())->toBe([]);
 });
 
 it('keeps the stored password when the field is left blank', function () {

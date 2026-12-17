@@ -15,6 +15,7 @@
             hand-written briefings appear when something serious comes out, from a few a month to several a week, and older
             briefings are revised as the story develops. Its dates are whole days, so its "synced up to" shows midnight UTC.
         </li>
+        <li><strong class="font-medium">PHP.NET</strong> (the php.net news feed: upcoming security releases and advisories) is checked every 5 minutes.</li>
         <li>Runs are kept for 14 days.</li>
     </ul>
 
