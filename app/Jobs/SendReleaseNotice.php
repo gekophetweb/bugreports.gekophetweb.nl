@@ -7,7 +7,6 @@ use App\Models\Announcement;
 use App\Notifications\ReleaseOutNotification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Notification;
 
 /**
  * The "it's out" email of an upcoming release: fixed versions and the project's own advisories, once.
@@ -48,9 +47,6 @@ class SendReleaseNotice implements ShouldQueue
             return;
         }
 
-        Notification::send(
-            AnnouncementNotifier::recipients($upcoming->language_id),
-            new ReleaseOutNotification($upcoming, $versions, $issues->all()),
-        );
+        AnnouncementNotifier::notify($upcoming->language_id, new ReleaseOutNotification($upcoming, $versions, $issues->all()));
     }
 }

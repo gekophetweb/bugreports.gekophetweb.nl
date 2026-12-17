@@ -4,18 +4,17 @@ namespace App\Notifications;
 
 use App\Enums\AnnouncementKind;
 use App\Models\Announcement;
-use App\Notifications\Concerns\MailsIssues;
+use App\Notifications\Concerns\MailsAnnouncements;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 /** Heads-up for an upcoming security release (with a calendar file), or a security advisory, from php.net. */
 class AnnouncementNotification extends Notification implements ShouldQueue
 {
-    use MailsIssues, Queueable;
+    use MailsAnnouncements, Queueable;
 
     public function __construct(public Announcement $announcement) {}
 
@@ -38,7 +37,7 @@ class AnnouncementNotification extends Notification implements ShouldQueue
     {
         $a = $this->announcement;
         $language = $a->language->name;
-        $stopUrl = URL::signedRoute('unsubscribe.advance-warnings', ['user' => $notifiable->id]);
+        $stopUrl = $this->stopUrl($notifiable);
         $mail = (new MailMessage)->subject($this->subject());
 
         if ($a->kind === AnnouncementKind::Upcoming && $a->scheduled_at) {
@@ -63,7 +62,7 @@ class AnnouncementNotification extends Notification implements ShouldQueue
         }
 
         $mail->action('Read it on php.net', $a->url)
-            ->line("You get this because you follow $language and advance warnings are on. [Stop advance warnings]($stopUrl) · [Email settings](".route('my.settings').')');
+            ->line($this->whyLine($language, $stopUrl));
 
         return $this->withUnsubscribeHeader($mail, $stopUrl);
     }
