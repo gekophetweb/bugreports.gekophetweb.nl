@@ -47,8 +47,13 @@ class PhpNetFeed
             throw new RuntimeException("The php.net feed could not be fetched (HTTP {$response->status()}).");
         }
 
+        // Oldest first: a release post links to the warning before it, so when both are new in one read
+        // (the first read after an outage) the warning has to be stored first.
+        $items = self::parse($response->body());
+        usort($items, fn (array $a, array $b) => $a['published_at'] <=> $b['published_at']);
+
         $new = 0;
-        foreach (self::parse($response->body()) as $item) {
+        foreach ($items as $item) {
             $announcement = Announcement::query()->firstOrNew(['external_id' => $item['external_id']]);
             $isNew = ! $announcement->exists;
             $announcement->fill([...$item, 'language_id' => $language->id, 'source' => 'php.net'])->save();

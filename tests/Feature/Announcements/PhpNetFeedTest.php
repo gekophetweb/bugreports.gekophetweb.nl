@@ -2,6 +2,7 @@
 
 use App\Announcements\PhpNetFeed;
 use App\Enums\AnnouncementKind;
+use App\Jobs\SendReleaseNotice;
 use App\Jobs\SyncAnnouncements;
 use App\Models\Announcement;
 use App\Models\Language;
@@ -63,6 +64,18 @@ it('stores new announcements once and asks php.net only for changes', function (
         ->and(Announcement::where('kind', 'upcoming')->first()->language_id)->toBe($this->php->id);
 
     Http::assertSent(fn (Request $r) => $r->hasHeader('If-None-Match', '"v1"'));
+});
+
+it('links release posts to the warning before them when both are new in one read', function () {
+    // First read after the window (as after an outage): the feed lists the release posts before the
+    // warning, but the warning must be stored first or the "it's out" email has nothing to belong to.
+    Http::fake(['www.php.net/feed.atom' => Http::response(phpFeed())]);
+
+    app(PhpNetFeed::class)->sync();
+
+    $upcoming = Announcement::query()->where('kind', AnnouncementKind::Upcoming)->where('published_at', '>', '2026-11-01')->sole();
+    Queue::assertPushed(SendReleaseNotice::class, fn (SendReleaseNotice $job) => $job->announcementId === $upcoming->id);
+    Notification::assertNothingSent(); // the window has passed: no heads-up any more
 });
 
 it('does nothing while PHP is not a synced language', function () {
