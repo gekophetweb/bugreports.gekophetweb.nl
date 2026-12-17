@@ -2,8 +2,10 @@
 
 use App\Announcements\PhpNetFeed;
 use App\Enums\AnnouncementKind;
+use App\Jobs\SyncAnnouncements;
 use App\Models\Announcement;
 use App\Models\Language;
+use App\Models\SyncRun;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -71,13 +73,62 @@ it('does nothing while PHP is not a synced language', function () {
     Http::assertNothingSent();
 });
 
-it('runs from the scheduler every five minutes', function () {
-    Http::fake(['www.php.net/feed.atom' => Http::response(phpFeed())]);
+it('is queued from the scheduler every five minutes, without reaching php.net itself', function () {
+    // The scheduler container is on the internal network only: php.net must be read by a queue worker.
+    Http::fake();
 
     $this->artisan('announcements:sync')->assertSuccessful();
 
-    expect(Announcement::count())->toBe(6);
+    Queue::assertPushed(SyncAnnouncements::class, 1);
+    Http::assertNothingSent();
+    expect(Announcement::count())->toBe(0);
     $events = collect(app(Schedule::class)->events())
         ->filter(fn ($e) => str_contains($e->command ?? '', 'announcements:sync'));
     expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('*/5 * * * *');
+});
+
+it('logs a queued read as a sync run', function () {
+    Http::fake(['www.php.net/feed.atom' => Http::response(phpFeed())]);
+
+    app()->call([new SyncAnnouncements, 'handle']);
+
+    $run = SyncRun::sole();
+    expect(Announcement::count())->toBe(6)
+        ->and($run->source)->toBe('php.net')
+        ->and($run->feed)->toBe(PhpNetFeed::URL)
+        ->and($run->language_id)->toBe($this->php->id)
+        ->and($run->status)->toBe('ok')
+        ->and($run->created_count)->toBe(6)
+        ->and($run->error)->toBeNull()
+        ->and($run->finished_at)->not->toBeNull();
+});
+
+it('marks the run failed with the reason when php.net cannot be reached', function () {
+    Http::fake(['www.php.net/feed.atom' => Http::failedConnection('Could not resolve host: www.php.net')]);
+
+    app()->call([new SyncAnnouncements, 'handle']);
+
+    $run = SyncRun::sole();
+    expect($run->status)->toBe('failed')
+        ->and($run->error)->toContain('Could not resolve host')
+        ->and($run->finished_at)->not->toBeNull()
+        ->and(Announcement::count())->toBe(0);
+});
+
+it('marks the run failed when php.net answers with an error', function () {
+    Http::fake(['www.php.net/feed.atom' => Http::response('', 503)]);
+
+    app()->call([new SyncAnnouncements, 'handle']);
+
+    expect(SyncRun::sole())->status->toBe('failed')->error->toContain('HTTP 503');
+});
+
+it('logs no run while PHP is not a synced language', function () {
+    $this->php->update(['enabled' => false]);
+    Http::fake();
+
+    app()->call([new SyncAnnouncements, 'handle']);
+
+    expect(SyncRun::count())->toBe(0);
+    Http::assertNothingSent();
 });

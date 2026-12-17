@@ -4,17 +4,16 @@ namespace App\Notifications;
 
 use App\Models\Announcement;
 use App\Models\Issue;
-use App\Notifications\Concerns\MailsIssues;
+use App\Notifications\Concerns\MailsAnnouncements;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Facades\URL;
 
 /** The release php.net warned about is out: the fixed versions and the project's own advisories. */
 class ReleaseOutNotification extends Notification implements ShouldQueue
 {
-    use MailsIssues, Queueable;
+    use MailsAnnouncements, Queueable;
 
     /**
      * @param  list<string>  $versions  newest first
@@ -37,7 +36,7 @@ class ReleaseOutNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         $language = $this->upcoming->language;
-        $stopUrl = URL::signedRoute('unsubscribe.advance-warnings', ['user' => $notifiable->id]);
+        $stopUrl = $this->stopUrl($notifiable);
         $mail = (new MailMessage)->subject($this->subject())
             ->line("The $language->name security release announced for {$this->upcoming->windowLabel()} is out.");
 
@@ -55,7 +54,7 @@ class ReleaseOutNotification extends Notification implements ShouldQueue
         }
 
         $mail->action('See them on the site', route('home', ['languages' => [$language->slug], 'period' => '7d']))
-            ->line("You get this because you follow $language->name and advance warnings are on. [Stop advance warnings]($stopUrl) · [Email settings](".route('my.settings').')');
+            ->line($this->whyLine($language->name, $stopUrl));
 
         return $this->withUnsubscribeHeader($mail, $stopUrl);
     }

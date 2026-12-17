@@ -17,6 +17,8 @@ use App\Models\User;
 use App\Notifications\AnnouncementNotification;
 use App\Notifications\NewIssuesNotification;
 use App\Notifications\ReleaseOutNotification;
+use App\Support\Settings as AppSettings;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\URL;
@@ -117,6 +119,64 @@ it('mails security advisories but not informational ones', function () {
 
     Notification::assertSentToTimes($user, AnnouncementNotification::class, 1);
     Notification::assertSentTo($user, AnnouncementNotification::class, fn ($n) => $n->toMail($user)->subject === 'PHP security advisory: Critical RCE, update now');
+});
+
+// --- Extra addresses (Admin → Mail) ---
+
+it('also sends announcements to the extra addresses, once each', function () {
+    Queue::fake();
+    $follower = follower($this->php);
+    AppSettings::set(AnnouncementNotifier::EXTRA_RECIPIENTS_KEY, "frontend@example.test, backend@example.test\n".strtoupper($follower->email));
+
+    app(AnnouncementNotifier::class)->announced(announcement($this->php, AnnouncementKind::Upcoming));
+    app(AnnouncementNotifier::class)->announced(announcement($this->php, AnnouncementKind::Advisory, ['title' => 'Security advisory: Critical RCE']));
+
+    foreach (['frontend@example.test', 'backend@example.test'] as $address) {
+        Notification::assertSentOnDemand(AnnouncementNotification::class,
+            fn ($n, $channels, $notifiable) => $notifiable->routes['mail'] === $address && $n->announcement->kind === AnnouncementKind::Upcoming);
+        Notification::assertSentOnDemand(AnnouncementNotification::class,
+            fn ($n, $channels, $notifiable) => $notifiable->routes['mail'] === $address && $n->announcement->kind === AnnouncementKind::Advisory);
+    }
+    // The follower gets it once, as a follower, not again as an extra address.
+    Notification::assertSentOnDemandTimes(AnnouncementNotification::class, 4);
+    Notification::assertSentToTimes($follower, AnnouncementNotification::class, 2);
+});
+
+it('sends announcements to the extra addresses when nobody follows PHP', function () {
+    Queue::fake();
+    AppSettings::set(AnnouncementNotifier::EXTRA_RECIPIENTS_KEY, 'frontend@example.test');
+
+    app(AnnouncementNotifier::class)->announced(announcement($this->php, AnnouncementKind::Upcoming));
+
+    Notification::assertSentOnDemand(AnnouncementNotification::class, fn ($n, $c, $notifiable) => $notifiable->routes['mail'] === 'frontend@example.test');
+});
+
+it('writes the extra addresses a footer without a personal stop link', function () {
+    $mail = (new AnnouncementNotification(announcement($this->php, AnnouncementKind::Upcoming)))
+        ->toMail((new AnonymousNotifiable)->route('mail', 'frontend@example.test'));
+    $html = (string) $mail->render();
+
+    expect($html)->toContain('this address is on the list for PHP security announcements')
+        ->and($html)->toContain('Admin → Mail')
+        ->and($html)->not->toContain('Stop advance warnings')
+        ->and($html)->toContain('Prepare now');
+});
+
+it('sends "it\'s out" to the extra addresses too', function () {
+    AppSettings::set(AnnouncementNotifier::EXTRA_RECIPIENTS_KEY, 'frontend@example.test; backend@example.test');
+    $upcoming = announcement($this->php, AnnouncementKind::Upcoming);
+    $this->travelTo(now()->parse('2026-11-19 14:25', 'UTC'));
+    announcement($this->php, AnnouncementKind::Release, ['title' => 'PHP 8.5.13 Released!', 'version' => '8.5.13']);
+
+    SendReleaseNotice::dispatchSync($upcoming->id);
+
+    Notification::assertSentOnDemandTimes(ReleaseOutNotification::class, 2);
+    Notification::assertSentOnDemand(ReleaseOutNotification::class, function ($n, $c, $notifiable) {
+        $html = (string) $n->toMail($notifiable)->render();
+
+        return $notifiable->routes['mail'] === 'backend@example.test'
+            && str_contains($html, '8.5.13') && ! str_contains($html, 'Stop advance warnings');
+    });
 });
 
 // --- "It's out" ---

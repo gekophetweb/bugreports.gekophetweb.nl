@@ -10,7 +10,8 @@ Rust, Java, .NET, Ruby, Elixir/Erlang, Dart, nginx and Apache HTTP Server. Each 
   before NVD), and the php.net news feed (every 5 minutes) for upcoming security releases and advisories.
 - **Advance warnings:** when php.net announces an upcoming security release, PHP followers get an email straight
   away (with a calendar file) and a banner shows on the site; when it is out, one more email lists the fixed
-  versions and what they fix. Users can switch this off in Email settings.
+  versions and what they fix. Users can switch this off in Email settings. The superadmin can add fixed addresses
+  (a team mailbox, say) in Admin → Mail that get these emails too.
 - **Accounts:** sign in with Google (or GitHub) or with a code sent by email. The first user is the superadmin.
 - **Emails:**
   - Subscribe per language: straight away, daily or weekly, from a minimum severity.
