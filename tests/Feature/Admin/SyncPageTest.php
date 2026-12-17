@@ -1,5 +1,6 @@
 <?php
 
+use App\Announcements\PhpNetFeed;
 use App\Enums\Role;
 use App\Jobs\SyncFeed;
 use App\Livewire\Admin\Sync;
@@ -20,6 +21,15 @@ it('lists the latest runs with their errors', function () {
     $this->get(route('admin.sync'))->assertOk()
         ->assertSee('cpe:2.3:a:f5:nginx')->assertSee('NVD request failed (HTTP 403).')
         ->assertSee('Packagist');
+});
+
+it('lists php.net runs and explains how often php.net is checked', function () {
+    SyncRun::create(['source' => 'php.net', 'feed' => PhpNetFeed::URL, 'status' => 'failed',
+        'error' => 'Could not resolve host: www.php.net', 'started_at' => now(), 'finished_at' => now()]);
+
+    $this->get(route('admin.sync'))->assertOk()
+        ->assertSee(PhpNetFeed::URL)->assertSee('Could not resolve host: www.php.net')
+        ->assertSee('PHP.NET');
 });
 
 it('starts a sync on demand', function () {
